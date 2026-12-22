@@ -411,9 +411,12 @@ baseline 不變。正式獨立使用前仍須換成已發布版本；本階段�
 - [x] Settle 沿用 async-runtime 的公開契約，自行判定提交資格及每次 run 的結果。
 - [x] 合法的 `undefined` candidate 仍可提交並以 `valueFor` 讀為 valid。
 - [x] 已失去提交資格的執行不能提交，未交付 candidate 的執行不能滿足必要條件。
-- [ ] 僅在 Settle 確認撤權時回報 revoked。仍具資格卻未收到 candidate 時，
+- [x] 僅在 Settle 確認撤權時回報 revoked。仍具資格卻未收到 candidate 時，
       run 和等待中的 settle 必須以同一個 SettlementExecutionError 拒絕，
       保留原始錯誤或說明未交付原因，讓 host 可明確重試。
+
+公開行為測試涵蓋 host 主動拋出 AbortError、等待者收到同一錯誤，以及重試提交
+undefined。未交付且沒有任何錯誤紀錄的防禦分支尚未透過公開 API 重現。
 
 ### trace 用語
 

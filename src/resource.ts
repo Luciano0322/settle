@@ -266,9 +266,10 @@ export function createSettlementResource<Input, ResourceInput, Candidate>(
         return context.observation.transition(() => {
           if (runningExecution === execution) runningExecution = undefined;
           if (execution.completed) trace("completed");
-          if (execution.failure !== undefined) {
+          const traceFailure = () => {
             context.observation.record({ type: "failed", subject: "execution", revision, execution: identity, resourceId: context.resourceId, reason: "execution-failed" });
-          }
+          };
+          if (execution.failure !== undefined) traceFailure();
 
           const state = context.getRevisionState(revision);
           if (context.isDisposed()) {
@@ -292,7 +293,12 @@ export function createSettlementResource<Input, ResourceInput, Candidate>(
             });
           }
 
-          const revoked = () => {
+          const current = requirements.get(revision)!;
+          if (
+            execution.revoked ||
+            !current.required ||
+            !equality(current.selectedInput, execution.input)
+          ) {
             trace("rejected", "revoked-authority");
             return Object.freeze({
               status: "rejected" as const,
@@ -300,23 +306,17 @@ export function createSettlementResource<Input, ResourceInput, Candidate>(
               revision,
               execution: identity,
             });
-          };
-          const current = requirements.get(revision)!;
-          if (
-            execution.revoked ||
-            !current.required ||
-            !equality(current.selectedInput, execution.input)
-          ) {
-            return revoked();
           }
 
           if (completed === undefined) {
-            // Successful candidates (including undefined) always arrive wrapped.
-            // Only the active runtime failure can reject current settlement.
-            const failure = execution.failure;
-            if (failure === undefined || asyncResource.error() !== failure) {
-              return revoked();
-            }
+            // Success always delivers { candidate }, even for undefined. Authority
+            // was checked above; use this attempt's failure, not shared runtime state.
+            const failure = execution.failure ?? new SettlementExecutionError(
+              revision,
+              identity,
+              new Error("Active resource execution completed without delivering a candidate"),
+            );
+            if (execution.failure === undefined) traceFailure();
             state.resourceFailures.set(registration, failure);
             wakeSettlementWaiters(state);
             throw failure;

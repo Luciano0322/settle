@@ -1,6 +1,35 @@
 import { expect, it, vi } from "vitest";
-import { createSettler } from "@signal-kernel/settle";
+import { createSettler, SettlementExecutionError } from "@signal-kernel/settle";
 import { deferred } from "./helpers/deferred.js";
+
+it("keeps a host AbortError distinct from revocation and accepts undefined on retry", async () => {
+  const settler = createSettler<string>();
+  const cause = new DOMException("host timed out", "AbortError");
+  let retry = false;
+  const resource = settler.resource({
+    input: (input) => input,
+    run: async () => {
+      if (!retry) throw cause;
+      return undefined;
+    },
+  });
+  const revision = settler.receive("input");
+  const waiting = settler.settle(revision);
+  const [run, settlement] = await Promise.allSettled([resource.run(revision), waiting]);
+  if (run.status !== "rejected" || settlement.status !== "rejected") {
+    throw new Error("Expected both operations to reject");
+  }
+  expect(run.reason).toBeInstanceOf(SettlementExecutionError);
+  expect(run.reason.cause).toBe(cause);
+  expect(settlement.reason).toBe(run.reason);
+  expect(resource.valueFor(revision).status).toBe("required");
+  expect(settler.inspect().obligations.required).toBe(1);
+
+  retry = true;
+  await expect(resource.run(revision)).resolves.toMatchObject({ status: "committed" });
+  await expect(settler.settle(revision)).resolves.toMatchObject({ status: "settled" });
+  expect(resource.valueFor(revision)).toStrictEqual({ status: "valid", revision, value: undefined });
+});
 
 it("skips reusable work without creating an execution or changing obligations", async () => {
   const settler = createSettler<string>();
