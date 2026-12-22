@@ -658,10 +658,37 @@ settled it.
 Cancellation uses async-runtime's existing lifecycle and does not determine
 causal eligibility. A new revision requests cancellation of its predecessor's
 resource execution, but neither supersession nor disposal waits for physical
-completion. Calling `run` for superseded required work rejects its candidate
-authority without invoking application work. `run` returns `undefined` when
-no work is required or async-runtime replaces an attempt within the same
-revision; a result for a selected input that has since changed is also ignored.
+completion.
+
+### Resource run outcomes
+
+Every fulfilled `resource.run(revision)` returns a `ResourceRunOutcome` with the
+original revision. Check `status` explicitly when migrating from 0.2.0. All
+outcomes are truthy, including the cases that previously returned `undefined`.
+
+| Status | Meaning |
+| --- | --- |
+| `skipped` | No work was required. No callback, execution identity, or execution trace. |
+| `committed` | This execution committed, even if the candidate value itself was `undefined`. |
+| `rejected` | Check `reason`. The attempt did not commit. |
+
+A superseded revision always yields `reason: "superseded"` and `supersededBy`,
+even when already satisfied. No application work starts for an old revision.
+A same-revision replacement, changed dependency at completion, or result that
+is no longer required yields `"revoked"`. Disposal during work yields `"disposed"`.
+Committed and rejected outcomes carry the attempt's `execution` identity.
+
+```ts
+const attempt = await resource.run(revision)
+if (attempt.status === "rejected") return
+const current = resource.valueFor(revision)
+if (current.status === "valid") use(current.value)
+```
+
+This example accepts a reusable value after a skip. A revoked attempt can
+leave the resource required or already valid. Check `valueFor` before using
+a result, and use `settle` to wait for the whole revision. A rejected outcome
+is a fulfilled Promise. Relevant execution errors still reject the Promise.
 
 Externally performed work associated with `associateExecution` remains
 host-owned: the host handles its execution errors and explicitly submits

@@ -10,6 +10,7 @@ export type {
   ExecutionAssociationOptions,
   ExecutionIdentity,
   RequiredObligation,
+  ResourceRunOutcome,
   ResourceValue,
   RestoredExecutionObligation,
   RestoredSettlement,

@@ -339,7 +339,7 @@ describe("required resource failures", () => {
 
     obsoleteWork.reject(new Error("obsolete input failed"));
 
-    await expect(obsoleteRun).resolves.toBeUndefined();
+    await expect(obsoleteRun).resolves.toMatchObject({ status: "rejected", reason: "revoked" });
     await downstream.run(revision);
     await expect(settlement).resolves.toEqual({ status: "settled", revision });
     expect(downstream.emit()).toBe("downstream:input");
@@ -399,7 +399,7 @@ describe("required resource failures", () => {
 
     oldWork.reject(new Error("obsolete attempt failed"));
 
-    await expect(oldRun).resolves.toBeUndefined();
+    await expect(oldRun).resolves.toMatchObject({ status: "rejected", reason: "revoked" });
     currentWork.resolve("current candidate");
     await currentRun;
     await expect(settlement).resolves.toEqual({ status: "settled", revision });

@@ -375,41 +375,49 @@ baseline 不變。正式獨立使用前仍須換成已發布版本；本階段�
 
 ### 整體
 
-- [ ] `run()` 永遠不會 resolve 成 `undefined`，每一條路徑都回傳明確的 outcome。
-- [ ] 每個 outcome 的 `revision` 都是呼叫時傳入的同一個 revision。
-- [ ] 執行失敗仍然 reject `SettlementExecutionError`，不轉成 outcome。
+- [x] `run()` 永遠不會 resolve 成 `undefined`，每一條路徑都回傳明確的 outcome。
+- [x] 每個 outcome 的 `revision` 都是呼叫時傳入的同一個 revision。
+- [x] 仍具提交資格的執行失敗時 reject `SettlementExecutionError`，不轉成 outcome。
 
 ### skipped：沒有啟動任何工作
 
-- [ ] 最新 revision 且 resource 不需要重跑時，回傳 `skipped`。
-- [ ] `skipped` 不建立 execution identity，也不呼叫 `run` callback。
-- [ ] `skipped` 不記錄 started 等 execution trace，也不改變 obligation。
-- [ ] （待決定）已被取代的 revision，即使 resource 不需要重跑，也回傳 `superseded`，而不是 `skipped`。
+- [x] 最新 revision 且 resource 不需要重跑時，回傳 `skipped`。
+- [x] `skipped` 不建立 execution identity，也不呼叫 `run` callback。
+- [x] `skipped` 不記錄 started 等 execution trace，也不改變 obligation。
+- [x] 已被取代的 revision，即使 resource 不需要重跑，也回傳 `superseded`，而不是 `skipped`。
 
 ### committed（行為不變）
 
-- [ ] 成功 commit 時回傳 `committed` 與該次 execution identity。
+- [x] 成功 commit 時回傳 `committed` 與該次 execution identity。
 
 ### rejected superseded（行為不變）
 
-- [ ] 執行期間有較新的 revision 時，回傳 `superseded` 與 `supersededBy`，晚到的結果不會成為可觀察狀態。
+- [x] 執行期間有較新的 revision 時，回傳 `superseded` 與 `supersededBy`，晚到的結果不會成為可觀察狀態。
 
 ### rejected disposed（行為不變）
 
-- [ ] 執行期間 settler 被 dispose 時，回傳 `disposed`。
+- [x] 執行期間 settler 被 dispose 時，回傳 `disposed`。
 
 ### rejected revoked：工作做了，但結果被丟棄
 
-- [ ] 同一個 revision 啟動了較新的 run，被取代的那次回傳 `revoked`，並帶有它自己的 execution identity。
-- [ ] 執行期間 selector 的輸入改變時，回傳 `revoked`。
-- [ ] 執行期間 resource 變成不需要重跑時，回傳 `revoked`。
-- [ ] `revoked` 的結果不會成為可觀察狀態：`emit()` 與 `valueFor()` 都不會回傳它。
-- [ ] `revoked` 不會滿足 obligation，只有取代它的那次 run commit 時才會滿足。
-- [ ] （待確認）async-runtime 吞掉結果的路徑（resource.ts:306）能否觸發；能觸發的話歸類為哪一種 outcome。
+- [x] 同一個 revision 啟動了較新的 run，被取代的那次回傳 `revoked`，並帶有它自己的 execution identity。
+- [x] 完成驗證時 selector 的輸入與開始時不同，回傳 `revoked`。
+- [x] 執行期間 resource 變成不需要重跑時，回傳 `revoked`。
+- [x] `revoked` 的結果不會成為可觀察狀態：`emit()` 與 `valueFor()` 都不會回傳它。
+- [x] `revoked` 不會滿足 obligation，必要工作仍未滿足時須等待有效的提交。若舊值恢復可重用，可獨立滿足條件。
+
+### Settle 與 async-runtime 的契約邊界
+
+- [x] Settle 沿用 async-runtime 的公開契約，自行判定提交資格及每次 run 的結果。
+- [x] 合法的 `undefined` candidate 仍可提交並以 `valueFor` 讀為 valid。
+- [x] 已失去提交資格的執行不能提交，未交付 candidate 的執行不能滿足必要條件。
+- [ ] 僅在 Settle 確認撤權時回報 revoked。仍具資格卻未收到 candidate 時，
+      run 和等待中的 settle 必須以同一個 SettlementExecutionError 拒絕，
+      保留原始錯誤或說明未交付原因，讓 host 可明確重試。
 
 ### trace 用語
 
-- [ ] （待決定）trace 的 rejection reason 與 outcome 的 reason 使用同一組名稱：`superseded`、`revoked`、`disposed`。
+- [x] 保留 trace v1 的 `stale-revision`、`revoked-authority`、`disposed`，分別對應 outcome 的 `superseded`、`revoked`、`disposed`，避免既有訂閱者漏接事件。
 
 ## 階段性 review
 

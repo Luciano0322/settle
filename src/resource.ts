@@ -14,6 +14,7 @@ import {
 } from "./settlement-state.js";
 import type {
   ExecutionIdentity,
+  ResourceRunOutcome,
   ResourceValue,
   SettlementResource,
   SettlementResourceDescriptor,
@@ -214,22 +215,20 @@ export function createSettlementResource<Input, ResourceInput, Candidate>(
         value: committedCandidate.peek() as Candidate,
       });
     },
-    async run(revision: SettlementRevision) {
+    async run<Revision extends SettlementRevision>(
+      revision: Revision,
+    ): Promise<ResourceRunOutcome<Revision>> {
       return context.observation.transition(async () => {
         context.assertActive();
         const initialState = context.getRevisionState(revision);
-        const requirement = requirements.get(revision);
-        if (requirement?.required !== true) {
-          return undefined;
-        }
-
-        const identity = Object.freeze({}) as ExecutionIdentity;
-        context.observation.trackExecution(revision, identity, context.resourceId);
-        const trace = (type: "started" | "completed" | "committed" | "rejected", reason?: "disposed" | "stale-revision" | "revoked-authority", supersededBy?: SettlementRevision) => {
-          context.observation.record({ type, subject: "execution", revision, execution: identity, resourceId: context.resourceId, reason, supersededBy });
-        };
         if (initialState.supersededBy !== undefined) {
-          trace("rejected", "stale-revision", initialState.supersededBy);
+          // Keep the rejected attempt identifiable without tracking it as live work.
+          const identity = Object.freeze({}) as ExecutionIdentity;
+          context.observation.record({
+            type: "rejected", subject: "execution", revision, execution: identity,
+            resourceId: context.resourceId, reason: "stale-revision",
+            supersededBy: initialState.supersededBy,
+          });
           return Object.freeze({
             status: "rejected" as const,
             reason: "superseded" as const,
@@ -238,6 +237,16 @@ export function createSettlementResource<Input, ResourceInput, Candidate>(
             supersededBy: initialState.supersededBy,
           });
         }
+        const requirement = requirements.get(revision);
+        if (!requirement?.required) {
+          return Object.freeze({ status: "skipped" as const, revision });
+        }
+
+        const identity = Object.freeze({}) as ExecutionIdentity;
+        context.observation.trackExecution(revision, identity, context.resourceId);
+        const trace = (type: "started" | "completed" | "committed" | "rejected", reason?: "disposed" | "stale-revision" | "revoked-authority", supersededBy?: SettlementRevision) => {
+          context.observation.record({ type, subject: "execution", revision, execution: identity, resourceId: context.resourceId, reason, supersededBy });
+        };
         initialState.resourceFailures.delete(registration);
         latestExecution = identity;
         latestExecutionRevision = revision;
@@ -283,33 +292,40 @@ export function createSettlementResource<Input, ResourceInput, Candidate>(
             });
           }
 
+          const revoked = () => {
+            trace("rejected", "revoked-authority");
+            return Object.freeze({
+              status: "rejected" as const,
+              reason: "revoked" as const,
+              revision,
+              execution: identity,
+            });
+          };
           const current = requirements.get(revision)!;
           if (
             execution.revoked ||
             !current.required ||
-            !equality(current.selectedInput, requirement.selectedInput)
+            !equality(current.selectedInput, execution.input)
           ) {
-            trace("rejected", "revoked-authority");
-            return undefined;
+            return revoked();
           }
 
           if (completed === undefined) {
-            // Async-runtime suppresses errors from cancelled or replaced attempts.
-            if (
-              execution.failure !== undefined &&
-              asyncResource.error() === execution.failure
-            ) {
-              state.resourceFailures.set(registration, execution.failure);
-              wakeSettlementWaiters(state);
-              throw execution.failure;
+            // Successful candidates (including undefined) always arrive wrapped.
+            // Only the active runtime failure can reject current settlement.
+            const failure = execution.failure;
+            if (failure === undefined || asyncResource.error() !== failure) {
+              return revoked();
             }
-            return undefined;
+            state.resourceFailures.set(registration, failure);
+            wakeSettlementWaiters(state);
+            throw failure;
           }
           const { candidate } = completed;
 
           batch(() => {
             committedCandidate.set(() => candidate);
-            committedInput = requirement.selectedInput;
+            committedInput = execution.input;
             committedExecution = identity;
             committedRevision = revision;
             hasCommittedCandidate = true;

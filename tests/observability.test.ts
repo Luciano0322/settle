@@ -40,7 +40,7 @@ describe("trace and inspection", () => {
       if (resource.emit() !== undefined) { await oldRun; continue; }
       const newRun = resource.run(revision);
       newWork.resolve("new");
-      await expect(oldRun).resolves.toBeUndefined();
+      await expect(oldRun).resolves.toMatchObject({ status: "rejected", reason: "revoked" });
       await expect(newRun).resolves.toMatchObject({ status: "committed" });
       expect(resource.emit()).toBe("new");
       expect(settler.trace().filter((event) => event.type === "committed")).toHaveLength(1);
@@ -140,12 +140,13 @@ describe("trace and inspection", () => {
     const resource = settler.resource({ id: "answer", input: (input) => input, run: async () => "candidate" });
     const original = settler.receive("same input");
     const outcome = await resource.run(original);
+    if (outcome.status !== "committed") throw new Error("Expected a committed run");
     const current = settler.receive("same input");
 
     const inspection = settler.inspect();
     expect(inspection.revision).toBe(current);
     expect(inspection.resources[0]?.revision).toBe(original);
-    expect(inspection.resources[0]?.execution).toBe(outcome?.execution);
+    expect(inspection.resources[0]?.execution).toBe(outcome.execution);
     expect(inspection.resources[0]?.revisionId).not.toBe(inspection.revisionId);
     expect(inspection.resources[0]?.status).toBe("valid");
   });
@@ -378,16 +379,17 @@ describe("trace and inspection", () => {
     const newRun = resource.run(revision);
     newWork.resolve("current");
     const current = await newRun;
+    if (current.status !== "committed") throw new Error("Expected a committed run");
     oldWork.resolve("replaced");
-    await expect(oldRun).resolves.toBeUndefined();
+    await expect(oldRun).resolves.toMatchObject({ status: "rejected", reason: "revoked" });
 
     const supersession = settler.trace().find((event) => event.type === "superseded" && event.subject === "execution");
     expect(supersession).toMatchObject({ reason: "revoked-authority", revision });
-    expect(supersession?.supersededByExecution).toBe(current?.execution);
+    expect(supersession?.supersededByExecution).toBe(current.execution);
     const oldEvents = settler.trace().filter((event) => event.execution === supersession?.execution);
     expect(oldEvents[oldEvents.length - 1]).toMatchObject({ type: "rejected", reason: "revoked-authority" });
     expect(oldEvents.some((event) => event.type === "committed")).toBe(false);
-    expect(settler.trace().filter((event) => event.subject === "execution" && event.execution === current?.execution).map((event) => event.type))
+    expect(settler.trace().filter((event) => event.subject === "execution" && event.execution === current.execution).map((event) => event.type))
       .toEqual(["started", "completed", "committed"]);
     expect(resource.emit()).toBe("current");
   });
@@ -401,7 +403,10 @@ describe("trace and inspection", () => {
     const next = settler.receive("new");
     work.resolve("late result despite cancellation");
     const outcome = await run;
-    const events = settler.trace().filter((event) => event.execution === outcome?.execution);
+    if (outcome.status !== "rejected" || outcome.reason !== "superseded") throw new Error("Expected supersession");
+    expect(outcome.revision).toBe(revision);
+    expect(outcome.supersededBy).toBe(next);
+    const events = settler.trace().filter((event) => event.execution === outcome.execution);
 
     expect(events.map((event) => event.type)).toEqual([
       "started", "superseded", "cancelled", "completed", "rejected",

@@ -1,6 +1,7 @@
 import {
   createSettler,
   type CandidateSubmissionOutcome,
+  type ResourceRunOutcome,
   type ResourceValue,
   type SettlementExecutionError,
   type RestoredExecutionObligation,
@@ -41,6 +42,18 @@ const resourceHandleExposesOnlyHostDrivenBehavior: Expect<
 > = true;
 void resource;
 void resourceHandleExposesOnlyHostDrivenBehavior;
+
+type Run = Awaited<ReturnType<typeof resource.run>>;
+type NamedRevision = SettlementRevision & { readonly label: "current" };
+type NamedRun = Awaited<ReturnType<typeof resource.run<NamedRevision>>>;
+const runContract: [
+  Expect<Equal<Run, ResourceRunOutcome>>,
+  Expect<Equal<Run["status"], "committed" | "skipped" | "rejected">>,
+  Expect<Equal<NamedRun["revision"], NamedRevision>>,
+  Expect<Equal<Extract<Run, { status: "rejected" }>["reason"], "superseded" | "disposed" | "revoked">>,
+  Expect<Equal<keyof Extract<Run, { status: "skipped" }>, "status" | "revision">>,
+] = [true, true, true, true, true];
+void runContract;
 
 type ResourceValueOf = ReturnType<typeof resource.valueFor>;
 const resourceValueIsThePublicType: Expect<

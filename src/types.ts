@@ -89,6 +89,18 @@ export type CandidateSubmissionOutcome<
       execution: ExecutionIdentity;
     }>;
 
+export type ResourceRunOutcome<
+  Revision extends SettlementRevision = SettlementRevision,
+> =
+  | CandidateSubmissionOutcome<Revision>
+  | Readonly<{ status: "skipped"; revision: Revision }>
+  | Readonly<{
+      status: "rejected";
+      reason: "revoked";
+      revision: Revision;
+      execution: ExecutionIdentity;
+    }>;
+
 export type SettlementExecution<
   Candidate = never,
   Revision extends SettlementRevision = SettlementRevision,
@@ -158,9 +170,9 @@ export type SettlementResource<Candidate> = Readonly<{
   valueFor<Revision extends SettlementRevision>(
     revision: Revision,
   ): ResourceValue<Candidate, Revision>;
-  run(
-    revision: SettlementRevision,
-  ): Promise<CandidateSubmissionOutcome | undefined>;
+  run<Revision extends SettlementRevision>(
+    revision: Revision,
+  ): Promise<ResourceRunOutcome<Revision>>;
   emit(): Candidate | undefined;
 }>;
 

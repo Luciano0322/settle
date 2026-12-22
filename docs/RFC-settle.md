@@ -1395,10 +1395,32 @@ and stale-result rejection do not depend on physical cancellation succeeding.
 A host request to run superseded required work is rejected before application
 execution starts, so it cannot cancel the current resource execution.
 
-`resource.run` may return `undefined` when no result is required, an attempt is
-replaced within the same revision by async-runtime, or the selected input has
-changed before completion validation. These are not successful commits and do
-not satisfy a currently unsatisfied obligation.
+Every fulfilled `resource.run(revision)` returns a `ResourceRunOutcome` bound
+to the caller's revision. Supersession takes precedence over skipping. A
+current request with no required work returns `skipped` without creating an
+execution, invoking the callback, recording execution events or changing obligations.
+
+The other outcomes retain the submission shape, with one resource-only addition:
+`{ status: "rejected", reason: "revoked", revision, execution }`. Replacement
+in the same revision, a different selected input at validation, or no remaining
+requirement revokes the attempt. A revoked attempt cannot satisfy an obligation;
+reuse or a separate eligible commit may independently satisfy it.
+
+Trace v1 keeps `stale-revision`, `revoked-authority` and `disposed` for the
+outcome reasons `superseded`, `revoked` and `disposed` respectively.
+
+## Async-runtime contract boundary
+
+Settle consumes the existing manual resource contract without requiring changes
+to async-runtime. Settle owns execution identity, commit eligibility and the
+translation into public run outcomes. A successful candidate is wrapped, so
+even `undefined` can be committed. Missing delivery alone never proves revocation.
+
+Check disposal, supersession and loss of authority first. If a still-authoritative
+attempt received no candidate, reject the run and waiting settlement with the
+same `SettlementExecutionError`. Preserve the original failure when available,
+otherwise report a missing delivery as its cause. Never commit or satisfy a
+required obligation on that path. Recovery remains an explicit host retry.
 
 ---
 

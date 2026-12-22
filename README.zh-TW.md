@@ -630,9 +630,34 @@ dispose 之後，新的 `receive`、`require`、`associateExecution` 與 `resour
 
 取消沿用 async-runtime 既有的生命週期，不決定因果資格。
 新 revision 會請求取消前一個 revision 的 resource 執行，但 supersession 與 dispose
-都不等待工作實際完成。對已被取代的必要工作呼叫 `run`，會拒絕它的候選結果權限，
-不呼叫應用程式工作。不需要工作，或 async-runtime 在同一 revision 內取代 attempt 時，
-`run` 回傳 `undefined`；選取輸入後來已改變的結果也會被忽略。
+都不等待工作實際完成。
+
+### 每次 resource 執行的結果
+
+`resource.run(revision)` 正常完成時會回傳 `ResourceRunOutcome`，其中的 revision
+就是傳入的物件。從 0.2.0 升級時，請把原本判斷 `undefined` 或物件真假的程式
+改成明確檢查 `status`。所有 outcome 都是物件。
+
+| status | 意義 |
+| --- | --- |
+| `skipped` | 不需執行。沒有 callback、execution identity 或執行事件。 |
+| `committed` | 本次結果已提交，即使候選值本身為 `undefined`。 |
+| `rejected` | 本次未提交，原因見 `reason`。 |
+
+舊 revision 即使已滿足條件，仍會回報 `superseded` 和 `supersededBy`，不啟動應用工作。
+同版內被新執行取代、完成時選取輸入已不同或不再需要結果時，回報 `revoked`。
+執行期間被釋放則回報 `disposed`。committed 和 rejected 都帶有該次的 execution 身分。
+
+```ts
+const attempt = await resource.run(revision)
+if (attempt.status === "rejected") return
+const current = resource.valueFor(revision)
+if (current.status === "valid") use(current.value)
+```
+
+這個例子允許 skipped 後使用可重用的值。撤權後資源仍可能需要執行，也可能已經有效。
+採用前以 `valueFor` 確認，要等整個 revision 則用 `settle`。回報 rejected 時 Promise 正常完成，
+仍有效的工作發生錯誤時才會以 SettlementExecutionError 拒絕 Promise。
 
 透過 `associateExecution` 關聯的外部工作，仍由 host 擁有與管理：
 host 處理執行錯誤，並明確提交已接受的結果。
